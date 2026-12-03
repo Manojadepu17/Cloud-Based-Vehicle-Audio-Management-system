@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Upload audio{% endblock %}
+{% block heading %}Upload audio{% endblock %}
+{% block subheading %}Drop several files at once. Each one is analysed by the AI after upload{% endblock %}
+{% block actions %}<a href="{{ url_for('audio.list_audio') }}" class="btn btn-ghost btn-sm"><i class="ri-arrow-left-line"></i> Library</a>{% endblock %}
+{% block content %}
+<div class="grid grid-main">
+    <div class="card">
+        <div class="card-body">
+            <form method="POST" enctype="multipart/form-data" class="form-vertical" id="uploadForm">
+                <div class="form-group">
+                    <div class="file-upload-area" id="dropZone">
+                        <input type="file" id="audio_file" name="audio_file" accept=".mp3,.wav,.ogg,.flac,.aac,.m4a" required multiple class="file-input">
+                        <div class="upload-icon"><i class="ri-upload-cloud-2-fill"></i></div>
+                        <p style="font-size:16px;font-weight:600;margin-top:6px">Drag &amp; drop audio here, or click to browse</p>
+                        <small>MP3, WAV, OGG, FLAC, AAC, M4A · up to 50 MB each</small>
+                        <div class="file-list" id="fileList"></div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="category">Category</label>
+                    <select id="category" name="category">
+                        <option value="auto" selected>Auto-detect with AI (recommended)</option>
+                        {% for c in categories %}<option value="{{ c }}">{{ c|capitalize }}</option>{% endfor %}
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary" id="uploadBtn"><i class="ri-upload-2-line"></i> Upload</button>
+            </form>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-sparkling-2-line"></i> What the AI does</h3></div>
+        <div class="card-body" style="color:var(--muted);line-height:1.7">
+            <p>Each upload is resampled to 16 kHz and run through <b style="color:#fff">YAMNet</b>, a deep CNN pretrained on
+                Google's AudioSet (2M+ clips, 521 sound classes).</p>
+            <p style="margin-top:10px">Long tracks are sampled at three points. Class scores are then grouped into:</p>
+            <div class="row wrap" style="margin-top:10px;gap:6px">
+                <span class="badge badge-music">music</span><span class="badge badge-announcement">announcement (speech)</span>
+                <span class="badge badge-emergency">emergency (siren / alarm)</span><span class="badge badge-general">general</span>
+            </div>
+            <p style="margin-top:12px">Results show up live in the library; you can override them at any time.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+    const dz = $("#dropZone"), input = $("#audio_file"), list = $("#fileList");
+    const show = () => {
+        list.innerHTML = Array.from(input.files).map((f) => '<div><i class="ri-file-music-line"></i>' + esc(f.name) +
+            '<span class="muted" style="margin-left:auto">' + (f.size / 1048576).toFixed(1) + " MB</span></div>").join("");
+    };
+    ["dragenter", "dragover"].forEach((e) => dz.addEventListener(e, (ev) => { ev.preventDefault(); dz.classList.add("dragover"); }));
+    ["dragleave", "drop"].forEach((e) => dz.addEventListener(e, () => dz.classList.remove("dragover")));
+    dz.addEventListener("drop", (ev) => { ev.preventDefault(); input.files = ev.dataTransfer.files; show(); });
+    input.addEventListener("change", show);
+    $("#uploadForm").addEventListener("submit", () => {
+        const b = $("#uploadBtn"); b.disabled = true; b.innerHTML = '<span class="spinner"></span> Uploading…';
+    });
+})();
+</script>
+{% endblock %}

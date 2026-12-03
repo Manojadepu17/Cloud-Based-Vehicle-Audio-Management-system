@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Emergency{% endblock %}
+{% block heading %}Emergency broadcast{% endblock %}
+{% block subheading %}Alerts are spoken aloud on every targeted head unit and must be acknowledged by the driver{% endblock %}
+{% block actions %}<span class="badge badge-online"><i class="ri-radio-2-line"></i> <span id="connCount">{{ connected }}</span> head units listening</span>{% endblock %}
+{% block content %}
+<div class="grid grid-main-r">
+    <div class="card card-danger">
+        <div class="card-header"><h3><i class="ri-alarm-warning-line"></i> New alert</h3></div>
+        <div class="card-body">
+            <div class="label">Quick templates</div>
+            <div class="presets">
+                <button class="preset" data-t="ROAD CLOSURE AHEAD" data-m="The road ahead is closed. Follow the diversion signs and reduce speed." data-s="high"><i class="ri-road-map-line"></i> Road closure</button>
+                <button class="preset" data-t="SEVERE WEATHER WARNING" data-m="Heavy rain and flooding reported. Drive slowly and avoid underpasses." data-s="high"><i class="ri-thunderstorms-line"></i> Severe weather</button>
+                <button class="preset" data-t="MEDICAL EMERGENCY ON ROUTE" data-m="Ambulance approaching. Pull over to the left and give way immediately." data-s="critical"><i class="ri-first-aid-kit-line"></i> Give way to ambulance</button>
+                <button class="preset" data-t="EVACUATION NOTICE" data-m="Stop at the nearest safe point and guide passengers to exit calmly." data-s="critical"><i class="ri-door-open-line"></i> Evacuation</button>
+            </div>
+            <form id="emergencyForm" class="form-vertical">
+                <div class="form-group">
+                    <label for="alert-title">Alert title</label>
+                    <input type="text" id="alert-title" required placeholder="e.g. ROAD CLOSURE AHEAD">
+                </div>
+                <div class="form-group">
+                    <label for="alert-message">Message (spoken on board)</label>
+                    <textarea id="alert-message" rows="3" required placeholder="What should drivers and passengers hear?"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Severity</label>
+                    <div class="sev-picker">
+                        {% for s in ['medium', 'high', 'critical'] %}<label><input type="radio" name="sev" value="{{ s }}" {{ 'checked' if s == 'high' }}>{{ s }}</label>{% endfor %}
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="alert-target">Target</label>
+                    <select id="alert-target">
+                        <option value="all">All vehicles</option>
+                        {% for v in vehicles %}<option value="{{ v.id }}">{{ v.name }} ({{ v.registration_no }})</option>{% endfor %}
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-danger btn-full btn-lg" {{ 'disabled' if not current_user.can_control }}><i class="ri-broadcast-line"></i> Broadcast emergency alert</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-history-line"></i> Alert history</h3></div>
+        <div class="card-body flush" id="alertList">
+            {% for a in alerts %}
+            <div class="alert-item {{ 'alert-active' if a.is_active else 'alert-old' }}" data-id="{{ a.id }}">
+                <div class="ai-icon"><i class="{{ 'ri-brain-line' if a.source == 'ai' else 'ri-alarm-warning-fill' }}"></i></div>
+                <div style="flex:1">
+                    <div class="row wrap"><strong>{{ a.title }}</strong><span class="badge badge-{{ a.severity or 'high' }}">{{ a.severity or 'high' }}</span>{% if not a.is_active %}<span class="badge">resolved</span>{% endif %}</div>
+                    <p>{{ a.message }}</p>
+                    <small>{{ 'All vehicles' if a.target == 'all' else 'Vehicle #' ~ a.target }} · {{ a.created_at|localtime('%d %b %Y %H:%M') }}
+                        · delivered {{ a.delivered or 0 }} · <span class="ack">acknowledged {{ a.acknowledged or 0 }}</span></small>
+                </div>
+                {% if a.is_active and current_user.can_control %}
+                <button class="btn btn-ghost btn-sm resolve-btn" data-id="{{ a.id }}"><i class="ri-check-line"></i> All clear</button>
+                {% endif %}
+            </div>
+            {% else %}
+            <p class="empty-msg">No alerts sent yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+    $$(".preset").forEach((p) => p.addEventListener("click", () => {
+        $("#alert-title").value = p.dataset.t; $("#alert-message").value = p.dataset.m;
+        $('input[name="sev"][value="' + p.dataset.s + '"]').checked = true;
+    }));
+    $("#emergencyForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const target = $("#alert-target").value;
+        const payload = { title: $("#alert-title").value, message: $("#alert-message").value, severity: $('input[name="sev"]:checked').value };
+        if (target !== "all") payload.vehicle_id = +target;
+        api("/api/emergency", payload).then(() => setTimeout(() => location.reload(), 1600)).catch((err) => toast("Alert failed", err.message, "danger"));
+    });
+    $$(".resolve-btn").forEach((b) => b.addEventListener("click", () => api("/api/alerts/" + b.dataset.id + "/resolve", {})
+        .then(() => { toast("All clear sent", "Head units dismissed the alert", "success"); setTimeout(() => location.reload(), 700); })));
+    if (window.socket) {
+        socket.on("alert_ack", (d) => {
+            const el = $('.alert-item[data-id="' + d.alert_id + '"] .ack');
+            if (el) el.textContent = "acknowledged " + d.acknowledged;
+        });
+        socket.on("device_presence", (d) => { const c = $("#connCount"); c.textContent = Math.max(0, +c.textContent + (d.online ? 1 : -1)); });
+    }
+})();
+</script>
+{% endblock %}

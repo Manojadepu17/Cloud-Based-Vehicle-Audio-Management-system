@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Command Center{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet.css') }}">{% endblock %}
+{% block heading %}Command Center{% endblock %}
+{% block subheading %}Live telemetry, playback and AI safety events across your fleet{% endblock %}
+{% block actions %}
+{% if current_user.can_control %}
+<button class="btn btn-ghost btn-sm" onclick="openModal('broadcastModal')"><i class="ri-broadcast-line"></i> Fleet broadcast</button>
+{% endif %}
+{% endblock %}
+{% block content %}
+<div class="kpis">
+    <div class="kpi" style="--accent: var(--green)">
+        <div class="kpi-top">Vehicles online <i class="ri-steering-2-line"></i></div>
+        <div class="kpi-val"><span id="kOnline">{{ online }}</span><small> / {{ total_vehicles }}</small></div>
+        <div class="kpi-foot">Moving now: <span id="kMoving">-</span></div>
+    </div>
+    <div class="kpi" style="--accent: var(--cyan)">
+        <div class="kpi-top">Head units connected <i class="ri-radio-2-line"></i></div>
+        <div class="kpi-val" id="kDevices">{{ snapshot|selectattr('device_online')|list|length }}</div>
+        <div class="kpi-foot">WebSocket sessions</div>
+    </div>
+    <div class="kpi" style="--accent: var(--violet)">
+        <div class="kpi-top">Plays (24 h) <i class="ri-play-circle-line"></i></div>
+        <div class="kpi-val" id="kPlays">{{ plays_24h }}</div>
+        <div class="kpi-foot">{{ audio_count }} tracks · {{ schedule_count }} active schedules</div>
+    </div>
+    <div class="kpi" style="--accent: var(--pink)">
+        <div class="kpi-top">AI detections (24 h) <i class="ri-radar-line"></i></div>
+        <div class="kpi-val" id="kDet">{{ detections_24h }}</div>
+        <div class="kpi-foot">Road-sound classifier</div>
+    </div>
+    <div class="kpi" style="--accent: var(--amber)">
+        <div class="kpi-top">Avg cabin noise <i class="ri-equalizer-line"></i></div>
+        <div class="kpi-val"><span id="kNoise">-</span><small> dB</small></div>
+        <div class="kpi-foot">Across moving vehicles</div>
+    </div>
+    <div class="kpi" style="--accent: var(--red)">
+        <div class="kpi-top">Active alerts <i class="ri-alarm-warning-line"></i></div>
+        <div class="kpi-val" id="kAlerts">{{ active_alerts }}</div>
+        <div class="kpi-foot"><a href="{{ url_for('fleet.emergency_page') }}">Open emergency console</a></div>
+    </div>
+</div>
+
+<div class="grid grid-main">
+    <div class="card">
+        <div class="card-header">
+            <h3><i class="ri-map-pin-2-line"></i> Live fleet map</h3>
+            <span class="sub">GPS every 2 s</span>
+            <div class="actions">
+                <div class="seg" id="mapFilter">
+                    <button class="on" data-f="all">All</button><button data-f="online">Online</button><button data-f="playing">Playing</button>
+                </div>
+            </div>
+        </div>
+        <div id="map" class="map map-lg"></div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-pulse-line"></i> Live activity</h3><span class="sub">real-time</span></div>
+        <div class="feed" id="activityFeed" style="max-height: 520px">
+            {% for log in recent_logs %}
+            <div class="feed-item">
+                <div class="feed-icon {{ log.kind }}"><i class="{{ {'playback':'ri-play-circle-line','alert':'ri-alarm-warning-line','ai':'ri-brain-line','system':'ri-settings-3-line'}.get(log.kind, 'ri-information-line') }}"></i></div>
+                <div><div class="feed-text">{{ log.action }}</div><div class="feed-time" data-ts="{{ log.timestamp|isoutc }}">{{ log.timestamp|localtime }}</div></div>
+            </div>
+            {% else %}
+            <p class="empty-msg">Activity will stream here in real time.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<div class="card mt">
+    <div class="card-header">
+        <h3><i class="ri-headphone-line"></i> Fleet audio control</h3>
+        <span class="sub">Commands are pushed to head units instantly</span>
+        <div class="actions"><a href="{{ url_for('vehicles.list_vehicles') }}" class="btn btn-ghost btn-sm">Manage fleet</a></div>
+    </div>
+    <div class="card-body flush" id="fleetRows">
+        {% for v in snapshot %}
+        <div class="fleet-row" data-vid="{{ v.id }}">
+            <div>
+                <div class="v-name"><span class="status-dot {{ v.status }}"></span>{{ v.name }}
+                    <span class="badge badge-music dev-badge {{ '' if v.device_online else 'hidden' }}" title="Head unit connected"><i class="ri-radio-2-line"></i></span></div>
+                <div class="v-meta">{{ v.registration_no }} · <span class="v-place">{{ v.place or v.location }}</span></div>
+            </div>
+            <div class="speed"><b class="v-speed">{{ (v.speed or 0)|round|int }}</b> km/h</div>
+            <div class="np"><span class="eq {{ 'paused' if v.now_playing == 'Nothing' }}"><i></i><i></i><i></i><i></i></span><span class="v-np">{{ v.now_playing }}</span></div>
+            <div class="vol">
+                <i class="ri-volume-up-line muted"></i>
+                <input type="range" min="0" max="100" value="{{ v.volume }}" class="volume-slider" data-vid="{{ v.id }}" {{ 'disabled' if not current_user.can_control }}>
+                <span class="vol-val">{{ v.volume }}</span>
+            </div>
+            <div class="row">
+                {% if current_user.can_control %}
+                <button class="btn btn-green btn-icon" title="Play a track" onclick="openPlay({{ v.id }}, {{ v.name|tojson }})"><i class="ri-play-fill"></i></button>
+                <button class="btn btn-red btn-icon stop-btn" title="Stop" data-vid="{{ v.id }}"><i class="ri-stop-fill"></i></button>
+                {% endif %}
+                <a class="btn btn-ghost btn-icon" title="Open head unit" target="_blank" href="{{ url_for('device.head_unit', token=tokens[v.id]) }}"><i class="ri-external-link-line"></i></a>
+            </div>
+        </div>
+        {% else %}
+        <div class="empty-msg">No vehicles yet. <a href="{{ url_for('vehicles.add_vehicle') }}">Add your first vehicle</a></div>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="grid grid-2 mt">
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-equalizer-line"></i> Cabin noise level</h3><span class="sub">dB SPL · last 2 minutes</span></div>
+        <div class="card-body"><div class="chart-box"><canvas id="noiseChart"></canvas></div></div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-radar-line"></i> AI road-sound detections</h3>
+            <div class="actions"><a href="{{ url_for('ai.lab') }}" class="btn btn-ghost btn-sm"><i class="ri-brain-line"></i> AI Lab</a></div></div>
+        <div class="feed" id="detFeed">
+            {% for d in recent_detections %}
+            <div class="feed-item">
+                <div class="feed-icon {{ 'alert' if d.severity == 'critical' else 'ai' }}"><i class="ri-radar-line"></i></div>
+                <div style="flex:1">
+                    <div class="feed-text"><b>{{ d.label.replace('_', ' ')|title }}</b> · {{ (d.confidence * 100)|round|int }}%{% if d.vehicle %} · {{ d.vehicle.name }}{% endif %}</div>
+                    <div class="feed-time">{{ d.action_taken.replace('_', ' ') }} · {{ d.created_at|localtime }}</div>
+                </div>
+                <span class="badge badge-{{ d.severity }}">{{ d.severity }}</span>
+            </div>
+            {% else %}
+            <p class="empty-msg">No detections yet. Try the <a href="{{ url_for('ai.lab') }}">AI Sound Lab</a> or open a head unit and simulate a road event.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<!-- Play modal -->
+<div id="playModal" class="modal hidden">
+    <div class="modal-content">
+        <div class="modal-header"><h3>Play on <span id="playVehicleName"></span></h3><button class="modal-close" onclick="closeModal('playModal')">&times;</button></div>
+        <div class="modal-body">
+            {% if audio_files %}
+            <label>Track</label>
+            <select id="playTrack">{% for f in audio_files %}<option value="{{ f.id }}">{{ f.original_name }} ({{ f.category }})</option>{% endfor %}</select>
+            {% else %}
+            <p class="muted">Your library is empty. <a href="{{ url_for('audio.upload_audio') }}">Upload audio</a> first.</p>
+            {% endif %}
+        </div>
+        <div class="modal-footer"><button class="btn btn-ghost" onclick="closeModal('playModal')">Cancel</button><button class="btn btn-primary" id="playConfirm" {{ 'disabled' if not audio_files }}><i class="ri-play-fill"></i> Play now</button></div>
+    </div>
+</div>
+
+<!-- Broadcast modal -->
+<div id="broadcastModal" class="modal hidden">
+    <div class="modal-content">
+        <div class="modal-header"><h3><i class="ri-broadcast-line"></i> Broadcast to all online vehicles</h3><button class="modal-close" onclick="closeModal('broadcastModal')">&times;</button></div>
+        <div class="modal-body">
+            <label>Track</label>
+            <select id="bcTrack">{% for f in audio_files %}<option value="{{ f.id }}">{{ f.original_name }} ({{ f.category }})</option>{% endfor %}</select>
+            <p class="muted" style="margin-top:10px;font-size:12.5px">Every online vehicle starts this track at the same time.</p>
+        </div>
+        <div class="modal-footer"><button class="btn btn-ghost" onclick="closeModal('broadcastModal')">Cancel</button><button class="btn btn-primary" id="bcConfirm" {{ 'disabled' if not audio_files }}><i class="ri-broadcast-line"></i> Broadcast</button></div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/leaflet.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script>
+    window.DASH = {
+        center: {{ map_center|list|tojson }},
+        fleet: {{ snapshot|tojson }},
+        routes: {{ routes|map(attribute='points')|list|tojson }}
+    };
+</script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

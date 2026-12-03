@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Audio library{% endblock %}
+{% block heading %}Audio library{% endblock %}
+{% block subheading %}{{ files|length }} tracks · auto-tagged by the YAMNet neural network{% endblock %}
+{% block actions %}
+{% if current_user.can_control %}<a href="{{ url_for('audio.upload_audio') }}" class="btn btn-primary btn-sm"><i class="ri-upload-cloud-2-line"></i> Upload</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if files %}
+<div class="card">
+    <div class="card-header">
+        <div class="seg" id="catFilter">
+            <button class="on" data-c="all">All</button>
+            {% for c in categories %}<button data-c="{{ c }}">{{ c|capitalize }}</button>{% endfor %}
+        </div>
+        <div class="actions"><div class="search"><i class="ri-search-line"></i><input type="search" id="q" placeholder="Search tracks"></div></div>
+    </div>
+    <div class="table-wrap">
+    <table class="data-table" id="lib">
+        <thead><tr><th></th><th>Track</th><th>Category</th><th>AI analysis</th><th>Length</th><th>Size</th><th>Plays</th><th></th></tr></thead>
+        <tbody>
+        {% for f in files %}
+        <tr data-id="{{ f.id }}" data-cat="{{ f.category }}" data-name="{{ f.original_name|lower }}">
+            <td style="width:48px"><button class="mini-play" data-src="{{ url_for('audio.play_audio', file_id=f.id) }}" title="Preview"><i class="ri-play-fill"></i></button></td>
+            <td>
+                <div class="track">
+                    <div class="track-art {{ f.category }}"><i class="{{ {'music':'ri-music-2-fill','announcement':'ri-megaphone-fill','emergency':'ri-alarm-warning-fill'}.get(f.category, 'ri-file-music-fill') }}"></i></div>
+                    <div><div class="cell-title">{{ f.original_name }}</div><div class="cell-sub">uploaded {{ f.uploaded_at|localtime('%d %b %Y') }}</div></div>
+                </div>
+            </td>
+            <td>
+                {% if current_user.can_control %}
+                <select class="cat-select" data-id="{{ f.id }}" style="width:auto;padding:5px 8px;font-size:12px">
+                    {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == f.category }}>{{ c|capitalize }}</option>{% endfor %}
+                </select>
+                {% else %}<span class="badge badge-{{ f.category }}">{{ f.category }}</span>{% endif %}
+            </td>
+            <td class="ai-cell">
+                {% if f.ai_category %}
+                <span class="badge badge-ai"><i class="ri-sparkling-2-fill"></i> {{ f.ai_category }} · {{ ((f.ai_confidence or 0) * 100)|round|int }}%</span>
+                <div class="tags">{% for t in f.tags[:3] %}<span class="tag">{{ t.name }}</span>{% endfor %}</div>
+                {% else %}
+                <span class="analysing"><span class="spinner"></span> analysing…</span>
+                {% endif %}
+            </td>
+            <td class="num dur">{{ f.duration }}</td>
+            <td class="num">{{ "%.1f"|format(f.file_size / 1024 / 1024) }} MB</td>
+            <td class="num">{{ f.play_count or 0 }}</td>
+            <td style="white-space:nowrap">
+                {% if current_user.can_control %}
+                <button class="btn btn-green btn-sm send-btn" data-id="{{ f.id }}" data-name="{{ f.original_name }}"><i class="ri-send-plane-fill"></i> Send</button>
+                <form method="POST" action="{{ url_for('audio.delete_audio', file_id=f.id) }}" class="inline-form" onsubmit="return confirm('Delete this file?')">
+                    <button type="submit" class="btn btn-red btn-icon" title="Delete"><i class="ri-delete-bin-line"></i></button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+<audio id="previewPlayer"></audio>
+
+<div id="sendModal" class="modal hidden">
+    <div class="modal-content">
+        <div class="modal-header"><h3>Send "<span id="sendName"></span>"</h3><button class="modal-close" onclick="closeModal('sendModal')">&times;</button></div>
+        <div class="modal-body">
+            <label>Target vehicles</label>
+            <div class="check-grid">
+                {% for v in vehicles %}
+                <label class="check-card"><input type="checkbox" class="send-v" value="{{ v.id }}" {{ 'disabled' if v.status != 'online' }}>
+                    <span class="status-dot {{ v.status }}"></span> {{ v.name }}</label>
+                {% else %}<p class="muted">No vehicles.</p>{% endfor %}
+            </div>
+            <p class="muted" style="margin-top:10px;font-size:12px">Offline / maintenance vehicles can't receive playback.</p>
+        </div>
+        <div class="modal-footer"><button class="btn btn-ghost" onclick="closeModal('sendModal')">Cancel</button><button class="btn btn-primary" id="sendConfirm"><i class="ri-play-fill"></i> Play now</button></div>
+    </div>
+</div>
+{% else %}
+<div class="empty-state">
+    <i class="ri-music-2-line"></i>
+    <h2>Your library is empty</h2>
+    <p>Upload music, announcements or alert tones. The AI will categorise them for you.</p>
+    <a href="{{ url_for('audio.upload_audio') }}" class="btn btn-primary"><i class="ri-upload-cloud-2-line"></i> Upload audio</a>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+    // filter + search
+    let cat = "all";
+    const apply = () => {
+        const q = ($("#q") || {}).value ? $("#q").value.toLowerCase() : "";
+        $$("#lib tbody tr").forEach((tr) => {
+            tr.style.display = (cat === "all" || tr.dataset.cat === cat) && tr.dataset.name.includes(q) ? "" : "none";
+        });
+    };
+    $$("#catFilter button").forEach((b) => b.addEventListener("click", () => {
+        $$("#catFilter button").forEach((x) => x.classList.remove("on")); b.classList.add("on"); cat = b.dataset.c; apply();
+    }));
+    if ($("#q")) $("#q").addEventListener("input", apply);
+
+    // preview
+    const player = $("#previewPlayer");
+    let current = null;
+    $$(".mini-play").forEach((b) => b.addEventListener("click", () => {
+        if (current === b && !player.paused) { player.pause(); return; }
+        $$(".mini-play").forEach((x) => { x.classList.remove("on"); x.innerHTML = '<i class="ri-play-fill"></i>'; });
+        player.src = b.dataset.src; player.play(); current = b;
+        b.classList.add("on"); b.innerHTML = '<i class="ri-pause-fill"></i>';
+    }));
+    if (player) {
+        player.addEventListener("pause", () => { if (current) { current.classList.remove("on"); current.innerHTML = '<i class="ri-play-fill"></i>'; } });
+        player.addEventListener("ended", () => { if (current) { current.classList.remove("on"); current.innerHTML = '<i class="ri-play-fill"></i>'; } });
+    }
+
+    // category override
+    $$(".cat-select").forEach((s) => s.addEventListener("change", () => {
+        api("/audio/" + s.dataset.id + "/category", { category: s.value }).then(() => {
+            s.closest("tr").dataset.cat = s.value; toast("Category updated", s.value, "success");
+        }).catch((e) => toast("Failed", e.message, "danger"));
+    }));
+
+    // send to vehicles
+    let sendId = null;
+    $$(".send-btn").forEach((b) => b.addEventListener("click", () => {
+        sendId = b.dataset.id; $("#sendName").textContent = b.dataset.name; openModal("sendModal");
+    }));
+    const sc = $("#sendConfirm");
+    if (sc) sc.addEventListener("click", () => {
+        const ids = $$(".send-v:checked").map((c) => +c.value);
+        if (!ids.length) return toast("Pick a vehicle", "Select at least one online vehicle", "warning");
+        api("/api/fleet/play", { file_id: +sendId, vehicle_ids: ids })
+            .then((d) => { closeModal("sendModal"); toast("Now playing", "Sent to " + d.vehicles + " vehicle(s)", "success"); })
+            .catch((e) => toast("Failed", e.message, "danger"));
+    });
+
+    // live AI tagging results
+    if (window.socket) socket.on("audio_tagged", (d) => {
+        const tr = $('#lib tr[data-id="' + d.id + '"]');
+        if (!tr) return;
+        $(".ai-cell", tr).innerHTML = d.ai_category
+            ? '<span class="badge badge-ai"><i class="ri-sparkling-2-fill"></i> ' + esc(d.ai_category) + " · " + Math.round((d.ai_confidence || 0) * 100) + "%</span>" +
+              '<div class="tags">' + (d.tags || []).slice(0, 3).map((t) => '<span class="tag">' + esc(t.name) + "</span>").join("") + "</div>"
+            : '<span class="muted">not available</span>';
+        $(".dur", tr).textContent = d.duration;
+        const sel = $(".cat-select", tr); if (sel) sel.value = d.category;
+        tr.dataset.cat = d.category;
+        const art = $(".track-art", tr); art.className = "track-art " + d.category;
+    });
+})();
+</script>
+{% endblock %}

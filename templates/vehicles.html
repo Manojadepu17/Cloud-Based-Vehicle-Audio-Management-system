@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Fleet{% endblock %}
+{% block heading %}Fleet{% endblock %}
+{% block subheading %}{{ vehicles|length }} vehicles · each head unit authenticates with its own device key{% endblock %}
+{% block actions %}
+{% if current_user.can_control %}<a href="{{ url_for('vehicles.add_vehicle') }}" class="btn btn-primary btn-sm"><i class="ri-add-line"></i> Add vehicle</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if vehicles %}
+<div class="vehicle-grid">
+    {% for v in vehicles %}
+    {% set t = telem.get(v.id, {}) %}
+    <div class="vehicle-card" data-vid="{{ v.id }}">
+        <div class="vc-header">
+            <div class="vc-icon"><i class="{{ {'bus':'ri-bus-2-fill','truck':'ri-truck-fill','bike':'ri-e-bike-2-fill'}.get(v.vehicle_type, 'ri-roadster-fill') }}"></i></div>
+            <div>
+                <h3>{{ v.name }}</h3>
+                <div class="reg">{{ v.registration_no }} · {{ v.vehicle_type|capitalize }}</div>
+            </div>
+            <span class="badge badge-{{ v.status }} v-status">{{ v.status }}</span>
+        </div>
+        <div class="vc-stats">
+            <div><b class="v-speed">{{ (t.speed or 0)|round|int }}</b><span>km/h</span></div>
+            <div><b class="v-noise">{{ t.cabin_db or '-' }}</b><span>cabin dB</span></div>
+            <div><b class="v-signal">{{ t.signal or 0 }}%</b><span>LTE</span></div>
+        </div>
+        <div class="vc-body">
+            <div class="vc-row"><span class="vc-label">Driver</span><span>{{ v.driver_name or '-' }}</span></div>
+            <div class="vc-row"><span class="vc-label">Route</span><span>{{ routes[(v.route_id or v.id) % routes|length].name }}</span></div>
+            <div class="vc-row"><span class="vc-label">Near</span><span class="v-place">{{ t.place or v.current_location }}</span></div>
+            <div class="vc-row"><span class="vc-label">Now playing</span><span class="np" style="max-width:60%"><span class="eq {{ 'paused' if v.now_playing == 'Nothing' }}"><i></i><i></i><i></i><i></i></span><span class="v-np">{{ v.now_playing }}</span></span></div>
+            <div class="vc-row"><span class="vc-label">Head unit</span>
+                <span class="v-dev">{% if device_online(v.id) %}<span class="badge badge-online"><i class="ri-radio-2-line"></i> connected</span>{% else %}<span class="badge">not connected</span>{% endif %}</span></div>
+            <div class="vc-row"><span class="vc-label">Volume</span>
+                <div class="vol" style="width:60%">
+                    <input type="range" min="0" max="100" value="{{ v.volume }}" class="volume-slider" data-vid="{{ v.id }}" {{ 'disabled' if not current_user.can_control }}>
+                    <span class="vol-val">{{ v.volume }}</span>
+                </div>
+            </div>
+        </div>
+        <div class="vc-footer">
+            {% if current_user.can_control %}
+            <select class="track-select" style="flex:1;min-width:120px;padding:7px 10px;font-size:12.5px">
+                {% for f in files %}<option value="{{ f.id }}">{{ f.original_name }}</option>{% else %}<option value="">No tracks - upload first</option>{% endfor %}
+            </select>
+            <button class="btn btn-green btn-icon play-btn" data-vid="{{ v.id }}" title="Play"><i class="ri-play-fill"></i></button>
+            <button class="btn btn-red btn-icon stop-btn" data-vid="{{ v.id }}" title="Stop"><i class="ri-stop-fill"></i></button>
+            {% endif %}
+        </div>
+        <div class="vc-footer">
+            <a class="btn btn-ghost btn-sm" target="_blank" href="{{ url_for('device.head_unit', token=v.device_token) }}"><i class="ri-radio-2-line"></i> Open head unit</a>
+            {% if current_user.can_control %}
+            <button class="btn btn-ghost btn-sm status-btn" data-vid="{{ v.id }}" title="Cycle online / offline / maintenance"><i class="ri-refresh-line"></i> Status</button>
+            <span class="spacer"></span>
+            <form method="POST" action="{{ url_for('vehicles.rotate_token', vehicle_id=v.id) }}" class="inline-form" onsubmit="return confirm('Issue a new device key? The current head unit will be disconnected.')">
+                <button type="submit" class="btn btn-ghost btn-icon" title="Rotate device key"><i class="ri-key-2-line"></i></button>
+            </form>
+            <form method="POST" action="{{ url_for('vehicles.delete_vehicle', vehicle_id=v.id) }}" class="inline-form" onsubmit="return confirm('Delete this vehicle and its history?')">
+                <button type="submit" class="btn btn-red btn-icon" title="Delete"><i class="ri-delete-bin-line"></i></button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="empty-state">
+    <i class="ri-bus-2-line"></i>
+    <h2>No vehicles yet</h2>
+    <p>Add your first vehicle to start managing audio across your fleet.</p>
+    <a href="{{ url_for('vehicles.add_vehicle') }}" class="btn btn-primary"><i class="ri-add-line"></i> Add vehicle</a>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+    const byId = (vid) => $('.vehicle-card[data-vid="' + vid + '"]');
+    function render(v) {
+        const c = byId(v.id); if (!c) return;
+        if (v.speed != null) $(".v-speed", c).textContent = Math.round(v.speed);
+        if (v.cabin_db != null) $(".v-noise", c).textContent = v.cabin_db;
+        if (v.signal != null) $(".v-signal", c).textContent = v.signal + "%";
+        if (v.place) $(".v-place", c).textContent = v.place;
+        const st = $(".v-status", c); st.className = "badge badge-" + v.status + " v-status"; st.textContent = v.status;
+        $(".v-np", c).textContent = v.ducked ? v.now_playing + " (ducked)" : v.now_playing;
+        $(".eq", c).classList.toggle("paused", !v.now_playing || v.now_playing === "Nothing");
+        $(".v-dev", c).innerHTML = v.device_online ? '<span class="badge badge-online"><i class="ri-radio-2-line"></i> connected</span>' : '<span class="badge">not connected</span>';
+        const s = $(".volume-slider", c);
+        if (document.activeElement !== s) { s.value = v.volume; $(".vol-val", c).textContent = v.volume; }
+    }
+    if (window.socket) {
+        socket.on("telemetry", (m) => m.vehicles.forEach(render));
+        socket.on("vehicle_update", render);
+    }
+    const timers = {};
+    $$(".volume-slider").forEach((s) => s.addEventListener("input", function () {
+        const vid = this.dataset.vid, val = +this.value;
+        this.parentElement.querySelector(".vol-val").textContent = val;
+        clearTimeout(timers[vid]);
+        timers[vid] = setTimeout(() => api("/vehicles/" + vid + "/volume", { volume: val }).catch((e) => toast("Volume", e.message, "danger")), 150);
+    }));
+    $$(".play-btn").forEach((b) => b.addEventListener("click", () => {
+        const sel = b.closest(".vehicle-card").querySelector(".track-select");
+        if (!sel.value) return toast("No track", "Upload audio to your library first", "warning");
+        api("/api/vehicles/" + b.dataset.vid + "/play", { file_id: +sel.value })
+            .then((d) => toast("Now playing", d.track, "success")).catch((e) => toast("Cannot play", e.message, "danger"));
+    }));
+    $$(".stop-btn").forEach((b) => b.addEventListener("click", () => api("/api/vehicles/" + b.dataset.vid + "/stop", {}).catch((e) => toast("Stop failed", e.message, "danger"))));
+    $$(".status-btn").forEach((b) => b.addEventListener("click", () => api("/vehicles/" + b.dataset.vid + "/status", {})
+        .then((d) => toast("Status changed", "Vehicle is now " + d.vehicle_status, "info")).catch((e) => toast("Failed", e.message, "danger"))));
+})();
+</script>
+{% endblock %}

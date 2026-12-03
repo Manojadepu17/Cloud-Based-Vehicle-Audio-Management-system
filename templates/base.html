@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{{ APP_NAME }}{% endblock %} · {{ APP_NAME }}</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%2322d3ee'/><stop offset='1' stop-color='%23a855f7'/></linearGradient></defs><rect width='32' height='32' rx='9' fill='url(%23g)'/><path d='M7 18v-4M11 22V10M15 25V7M19 21v-10M23 18v-4' stroke='white' stroke-width='2.4' stroke-linecap='round'/></svg>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/remixicon.css') }}">
+    {% block head %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="{% block body_class %}app-body{% endblock %}">
+{% block page %}
+    {% if current_user.is_authenticated %}
+    <nav class="sidebar" id="sidebar">
+        <a class="brand" href="{{ url_for('auth.index') }}">
+            <div class="brand-mark"><i class="ri-sound-module-fill"></i></div>
+            <div><div class="brand-name">{{ APP_NAME }}</div><div class="brand-sub">Vehicle Audio Cloud</div></div>
+        </a>
+        {% set ep = request.endpoint or '' %}
+        <div class="nav-section">Operations</div>
+        <ul class="nav-links">
+            <li><a href="{{ url_for('fleet.dashboard') }}" class="{{ 'active' if ep == 'fleet.dashboard' }}"><i class="ri-dashboard-3-line"></i> Command Center</a></li>
+            <li><a href="{{ url_for('vehicles.list_vehicles') }}" class="{{ 'active' if ep.startswith('vehicles.') }}"><i class="ri-bus-2-line"></i> Fleet</a></li>
+            <li><a href="{{ url_for('audio.list_audio') }}" class="{{ 'active' if ep in ('audio.list_audio', 'audio.upload_audio') }}"><i class="ri-music-2-line"></i> Audio Library</a></li>
+            <li><a href="{{ url_for('audio.schedule_audio') }}" class="{{ 'active' if ep == 'audio.schedule_audio' }}"><i class="ri-calendar-schedule-line"></i> Scheduler</a></li>
+            <li><a href="{{ url_for('fleet.emergency_page') }}" class="{{ 'active' if ep == 'fleet.emergency_page' }}"><i class="ri-alarm-warning-line"></i> Emergency <span class="pill hidden" id="navAlertPill">0</span></a></li>
+        </ul>
+        <div class="nav-section">Intelligence</div>
+        <ul class="nav-links">
+            <li><a href="{{ url_for('ai.lab') }}" class="{{ 'active' if ep == 'ai.lab' }}"><i class="ri-brain-line"></i> AI Sound Lab</a></li>
+            <li><a href="{{ url_for('analytics.page') }}" class="{{ 'active' if ep == 'analytics.page' }}"><i class="ri-bar-chart-box-line"></i> Analytics</a></li>
+            {% if current_user.role == 'admin' %}
+            <li><a href="{{ url_for('admin.users') }}" class="{{ 'active' if ep.startswith('admin.') }}"><i class="ri-user-settings-line"></i> Users &amp; Audit</a></li>
+            {% endif %}
+        </ul>
+        <div class="sidebar-footer">
+            <div class="user-chip">
+                <div class="avatar">{{ current_user.username[:1] }}</div>
+                <div class="who"><b>{{ current_user.username }}</b><span>{{ current_user.role }}</span></div>
+                <a href="{{ url_for('auth.logout') }}" title="Log out"><i class="ri-logout-box-r-line"></i></a>
+            </div>
+        </div>
+    </nav>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar()"></div>
+    {% endif %}
+
+    <main class="{% if current_user.is_authenticated %}content{% else %}content-full{% endif %}">
+        {% if current_user.is_authenticated %}
+        <div class="topbar">
+            <button class="menu-toggle" onclick="toggleSidebar()" aria-label="Menu"><i class="ri-menu-line"></i></button>
+            <div class="page-title">
+                <h1>{% block heading %}{% endblock %}</h1>
+                <p>{% block subheading %}{% endblock %}</p>
+            </div>
+            <div class="topbar-actions">
+                {% block actions %}{% endblock %}
+                <span class="live-chip off" id="liveChip"><span class="dot"></span><span id="liveText">Connecting</span></span>
+                <span class="clock" id="clock"></span>
+            </div>
+        </div>
+        {% endif %}
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div class="flash-container">
+            {% for category, message in messages %}
+            <div class="flash flash-{{ category }}"><i class="ri-information-line"></i>{{ message }}</div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+    </main>
+{% endblock %}
+    <div class="toasts" id="toasts"></div>
+    <script>window.APP = { user: {{ (current_user.username if current_user.is_authenticated else None)|tojson }}, canControl: {{ (current_user.is_authenticated and current_user.can_control)|tojson }} };</script>
+    <script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

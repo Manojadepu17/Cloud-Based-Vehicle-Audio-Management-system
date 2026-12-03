@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ vehicle.name }} · Head unit</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/remixicon.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/device.css') }}">
+</head>
+<body class="hu">
+<div class="hu-frame" id="frame">
+    <header class="hu-status">
+        <div class="row"><div class="brand-mark sm"><i class="ri-sound-module-fill"></i></div>
+            <div><b>{{ vehicle.name }}</b><small>{{ vehicle.registration_no }} · {{ vehicle.driver_name or 'Driver' }}</small></div></div>
+        <div class="hu-status-r">
+            <span id="huConn" class="live-chip off"><span class="dot"></span><span>Offline</span></span>
+            <span><i class="ri-signal-wifi-3-line"></i> LTE</span>
+            <span class="mono" id="huClock"></span>
+        </div>
+    </header>
+
+    <main class="hu-main">
+        <section class="hu-player">
+            <div class="hu-art" id="huArt">
+                <canvas id="viz"></canvas>
+                <i class="ri-music-2-fill" id="huArtIcon"></i>
+            </div>
+            <div class="hu-meta">
+                <span class="badge badge-music" id="huCat">idle</span>
+                <h1 id="huTrack">Waiting for the cloud…</h1>
+                <p id="huSource" class="muted">Commands from the fleet console appear here instantly</p>
+                <div class="hu-progress"><i id="huBar"></i></div>
+                <div class="row-between mono muted" style="font-size:12px"><span id="huPos">0:00</span><span id="huDur">0:00</span></div>
+                <div class="hu-vol">
+                    <i class="ri-volume-down-line"></i>
+                    <div class="hu-vol-track"><i id="huVolBar"></i></div>
+                    <i class="ri-volume-up-line"></i>
+                    <b class="mono" id="huVol">{{ vehicle.volume }}%</b>
+                </div>
+                <div class="hu-duck hidden" id="huDuck"><i class="ri-alarm-warning-fill"></i> <span id="huDuckText">Siren detected: audio ducked</span></div>
+            </div>
+        </section>
+
+        <aside class="hu-side">
+            <div class="hu-panel">
+                <div class="hu-panel-h"><i class="ri-mic-line"></i> Cabin microphone <small>edge → cloud AI</small></div>
+                <p class="muted" style="font-size:12.5px;margin-bottom:10px">Simulate what the roof microphone hears. The clip plays in the cabin and is streamed to the cloud classifier.</p>
+                <div class="hu-samples">
+                    {% for s in samples if s.endswith('_1.wav') %}
+                    <button class="hu-chip" data-sample="{{ s }}">{{ s[:-6].replace('_', ' ') }}</button>
+                    {% endfor %}
+                </div>
+                <button class="btn btn-ghost btn-full mt" id="huMic"><i class="ri-mic-fill"></i> Listen with real mic (5 s)</button>
+                <div class="hu-result hidden" id="huResult"></div>
+            </div>
+            <div class="hu-panel">
+                <div class="hu-panel-h"><i class="ri-terminal-box-line"></i> Command log</div>
+                <div class="hu-log" id="huLog"></div>
+            </div>
+        </aside>
+    </main>
+</div>
+
+<!-- tap to start (browser autoplay policy) -->
+<div class="hu-overlay" id="startOverlay">
+    <div class="hu-start">
+        <div class="brand-mark lg"><i class="ri-sound-module-fill"></i></div>
+        <h2>{{ vehicle.name }}</h2>
+        <p class="muted">In-vehicle head unit · device key <code>{{ vehicle.device_token[:4] }}••••</code></p>
+        <button class="btn btn-primary btn-lg" id="startBtn"><i class="ri-power-line"></i> Power on head unit</button>
+        <small class="muted">Browsers need one tap before they can play sound</small>
+    </div>
+</div>
+
+<!-- emergency takeover -->
+<div class="hu-emergency hidden" id="emg">
+    <div class="emg-inner">
+        <i class="ri-alarm-warning-fill emg-icon"></i>
+        <span class="badge badge-critical" id="emgSev">critical</span>
+        <h1 id="emgTitle">EMERGENCY</h1>
+        <p id="emgMsg"></p>
+        <button class="btn btn-lg" id="emgAck"><i class="ri-check-double-line"></i> Driver acknowledge</button>
+    </div>
+</div>
+
+<audio id="player" preload="auto" crossorigin="anonymous"></audio>
+<audio id="cabin" preload="auto"></audio>
+<script>window.DEVICE = { token: {{ vehicle.device_token|tojson }}, name: {{ vehicle.name|tojson }}, volume: {{ vehicle.volume }} };</script>
+<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/recorder.js') }}"></script>
+<script src="{{ url_for('static', filename='js/device.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block title %}AI Sound Lab{% endblock %}
+{% block heading %}AI Sound Lab{% endblock %}
+{% block subheading %}Road-acoustic event detection · model benchmark · live inference{% endblock %}
+{% block actions %}
+<span class="badge {{ 'badge-online' if engine_ready else 'badge-ai' }}" id="engineBadge">
+    {% if engine_ready %}<i class="ri-cpu-line"></i> Engine ready{% else %}<span class="spinner"></span> Loading TensorFlow{% endif %}
+</span>
+{% endblock %}
+{% block content %}
+{% if not metrics %}
+<div class="empty-state">
+    <i class="ri-flask-line"></i>
+    <h2>No trained model yet</h2>
+    <p>Train and benchmark the models, then refresh this page:</p>
+    <code>python -m ml.train</code>
+</div>
+{% else %}
+{% set best = metrics.leaderboard[0] %}
+<div class="kpis">
+    <div class="kpi" style="--accent: var(--violet)"><div class="kpi-top">Deployed model <i class="ri-brain-line"></i></div><div class="kpi-val" style="font-size:19px;margin-top:12px">{{ metrics.best_model }}</div><div class="kpi-foot">{{ best.family }}</div></div>
+    <div class="kpi" style="--accent: var(--green)"><div class="kpi-top">Test accuracy <i class="ri-checkbox-circle-line"></i></div><div class="kpi-val">{{ (best.accuracy * 100)|round(1) }}<small>%</small></div><div class="kpi-foot">{{ metrics.dataset.test_clips }} unseen clips (fold 5)</div></div>
+    <div class="kpi" style="--accent: var(--cyan)"><div class="kpi-top">Macro F1 <i class="ri-scales-3-line"></i></div><div class="kpi-val">{{ (best.macro_f1 * 100)|round(1) }}<small>%</small></div><div class="kpi-foot">balanced across {{ metrics.classes|length }} classes</div></div>
+    <div class="kpi" style="--accent: var(--amber)"><div class="kpi-top">Live latency <i class="ri-timer-flash-line"></i></div><div class="kpi-val">{{ e2e_ms|round|int if e2e_ms else '-' }}<small> ms</small></div><div class="kpi-foot">median end-to-end per 5 s clip (decode + YAMNet + classifier)</div></div>
+    <div class="kpi" style="--accent: var(--pink)"><div class="kpi-top">Models benchmarked <i class="ri-flask-line"></i></div><div class="kpi-val">{{ metrics.leaderboard|length }}</div><div class="kpi-foot">trained {{ metrics.trained_at }}</div></div>
+</div>
+
+<div class="grid grid-main">
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-mic-line"></i> Try it live</h3>
+            <div class="actions">
+                <select id="targetVehicle" style="width:auto;padding:6px 10px;font-size:12.5px">
+                    <option value="">No vehicle (lab only)</option>
+                    {% for v in vehicles %}<option value="{{ v.id }}">Pretend it came from {{ v.name }}</option>{% endfor %}
+                </select>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="grid grid-2" style="gap:14px">
+                <div>
+                    <div class="label">1 · Held-out test clips (never seen in training)</div>
+                    <div class="sample-grid">
+                        {% for s in samples %}
+                        <button class="sample-btn" data-sample="{{ s }}"><i class="ri-sound-module-line"></i>{{ s[:-4].replace('_', ' ') }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div>
+                    <div class="label">2 · Record from your microphone (5 s)</div>
+                    <div class="row" style="gap:14px;margin-bottom:16px">
+                        <button class="mic-btn" id="micBtn" title="Record 5 seconds"><i class="ri-mic-fill"></i></button>
+                        <div style="flex:1"><div class="prob-bar"><i id="micLevel" style="width:0%"></i></div><small id="micHint">Play a siren video near your mic and press record</small></div>
+                    </div>
+                    <div class="label">3 · Upload a clip</div>
+                    <div class="file-upload-area" style="padding:18px" id="clipDrop">
+                        <input type="file" class="file-input" id="clipFile" accept=".wav,.mp3,.ogg,.flac,.m4a,.aac">
+                        <i class="ri-upload-2-line" style="font-size:22px;color:var(--muted)"></i><div class="muted" style="font-size:12.5px">Drop any audio file</div>
+                    </div>
+                </div>
+            </div>
+            <div id="resultBox" class="mt hidden">
+                <div class="result-hero">
+                    <div class="ring" id="rRing">0%</div>
+                    <div style="flex:1">
+                        <div class="row wrap"><h4 id="rLabel">-</h4><span class="badge" id="rSev">-</span></div>
+                        <div class="muted" id="rAction"></div>
+                        <small id="rMeta"></small>
+                    </div>
+                    <audio id="rAudio" controls style="height:34px;max-width:220px"></audio>
+                </div>
+                <div class="grid grid-2" style="gap:18px">
+                    <div><div class="label">Class probabilities ({{ metrics.best_model }})</div><div id="rProbs"></div></div>
+                    <div><div class="label">YAMNet AudioSet top tags</div><div id="rTags"></div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="stack">
+        <div class="card">
+            <div class="card-header"><h3><i class="ri-steering-2-line"></i> Live road-event simulation</h3>
+                <div class="actions"><label class="toggle" style="margin:0"><input type="checkbox" id="autopilot" {{ 'checked' if demo.enabled and demo.user_id == current_user.id }} {{ 'disabled' if not current_user.can_control }}><span></span></label></div></div>
+            <div class="card-body muted" style="font-size:13px;line-height:1.6">
+                When this is on, every ~40 s a random online vehicle "hears" a held-out ESC-50 clip. It runs through the full cloud
+                pipeline: <b style="color:#fff">inference → safety policy → audio ducking / security alert → live map</b>.
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h3><i class="ri-shield-check-line"></i> Safety policies</h3></div>
+            <div class="card-body flush">
+                <table class="data-table">
+                    <thead><tr><th>Sound</th><th>Severity</th><th>Automatic action</th></tr></thead>
+                    <tbody>
+                    {% for c in metrics.classes %}
+                    <tr><td>{{ policy[c].label }}</td><td><span class="badge badge-{{ policy[c].severity }}">{{ policy[c].severity }}</span></td>
+                        <td class="muted">{{ {'duck_audio':'Duck audio 12 s','security_alert':'Security alert','notify':'Notify operator','none':'Log only'}[policy[c].action] }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mt">
+    <div class="card-header"><h3><i class="ri-trophy-line"></i> Model leaderboard</h3><span class="sub">{{ metrics.dataset.split }}</span></div>
+    <div class="grid grid-main" style="gap:0">
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>#</th><th>Model</th><th>Family</th><th>Accuracy</th><th>Macro F1</th><th>Weighted F1</th><th>Train</th><th>ms / clip</th></tr></thead>
+                <tbody>
+                {% for r in metrics.leaderboard %}
+                <tr class="{{ 'best' if loop.first }}">
+                    <td class="num">{{ loop.index }}</td>
+                    <td class="cell-title">{{ r.name }} {% if loop.first %}<span class="badge badge-ai">deployed</span>{% endif %}</td>
+                    <td class="muted" style="font-size:12px">{{ r.family }}</td>
+                    <td class="num">{{ (r.accuracy * 100)|round(1) }}%</td>
+                    <td class="num">{{ (r.macro_f1 * 100)|round(1) }}%</td>
+                    <td class="num">{{ (r.weighted_f1 * 100)|round(1) }}%</td>
+                    <td class="num">{{ r.train_seconds|round|int }} s</td>
+                    <td class="num">{{ r.infer_ms_per_clip }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="card-body"><div class="chart-box"><canvas id="lbChart"></canvas></div></div>
+    </div>
+</div>
+
+<div class="grid grid-2 mt">
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-grid-line"></i> Confusion matrix</h3><span class="sub">{{ metrics.best_model }} · held-out fold</span></div>
+        <div class="card-body"><img class="cm-img" src="{{ url_for('ai.artifact', name='confusion_matrix.png') }}" alt="Confusion matrix"></div>
+    </div>
+    <div class="stack">
+        <div class="card">
+            <div class="card-header"><h3><i class="ri-bar-chart-horizontal-line"></i> Per-class F1 (deployed model)</h3></div>
+            <div class="card-body"><div class="chart-box"><canvas id="f1Chart"></canvas></div></div>
+        </div>
+        <div class="card">
+            <div class="card-header"><h3><i class="ri-line-chart-line"></i> Training curves</h3><span class="sub">validation accuracy per epoch</span></div>
+            <div class="card-body"><div class="chart-box sm"><canvas id="curveChart"></canvas></div></div>
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-main-r mt">
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-database-2-line"></i> Dataset</h3></div>
+        <div class="card-body">
+            <p class="cell-title">{{ metrics.dataset.name }}</p>
+            <p class="muted" style="font-size:12.5px;margin:4px 0 12px">{{ metrics.dataset.clips_used }} labelled 5-second clips · 44.1 kHz field recordings ·
+                <a href="{{ metrics.dataset.kaggle }}" target="_blank">Kaggle</a> · <a href="{{ metrics.dataset.source }}" target="_blank">GitHub</a></p>
+            <div class="chart-box sm"><canvas id="dsChart"></canvas></div>
+            <p class="muted" style="font-size:12px;margin-top:10px">Training folds were augmented 2× (time-shift, gain, background noise at 10–30 dB SNR); CNN also used SpecAugment masking.</p>
+        </div>
+    </div>
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-history-line"></i> Detection log</h3><span class="sub">latest 25</span></div>
+        <div class="table-wrap" style="max-height:420px;overflow-y:auto">
+            <table class="data-table" id="histTable">
+                <thead><tr><th>Time</th><th>Sound</th><th>Conf.</th><th>Vehicle</th><th>Source</th><th>Action</th></tr></thead>
+                <tbody>
+                {% for h in history %}
+                <tr><td class="num">{{ h.created_at|localtime('%H:%M:%S') }}</td><td>{{ policy[h.label].label if h.label in policy else h.label }}</td>
+                    <td class="num">{{ (h.confidence * 100)|round|int }}%</td><td>{{ h.vehicle.name if h.vehicle else '-' }}</td>
+                    <td><span class="badge">{{ h.source }}</span></td><td><span class="badge badge-{{ h.severity }}">{{ h.action_taken.replace('_', ' ') }}</span></td></tr>
+                {% else %}
+                <tr class="empty-row"><td colspan="6" class="empty-msg">No detections yet. Try a sample clip above.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if metrics %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/recorder.js') }}"></script>
+<script>
+    window.LAB = {
+        leaderboard: {{ metrics.leaderboard|map(attribute='name')|list|tojson }},
+        acc: {{ metrics.leaderboard|map(attribute='accuracy')|list|tojson }},
+        f1: {{ metrics.leaderboard|map(attribute='macro_f1')|list|tojson }},
+        classes: {{ metrics.classes|tojson }},
+        perClass: {{ metrics.leaderboard[0].per_class|tojson }},
+        history: {{ metrics.history|tojson }},
+        counts: {{ metrics.dataset.class_counts|tojson }},
+        policy: {{ policy|tojson }},
+        sampleUrl: "/ai/samples/"
+    };
+</script>
+<script src="{{ url_for('static', filename='js/ai_lab.js') }}"></script>
+{% endif %}
+{% endblock %}

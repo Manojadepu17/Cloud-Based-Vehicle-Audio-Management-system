@@ -1,0 +1,17 @@
+{
+  "model": "YAMNet + LogReg",
+  "members": [
+    "YAMNet + LogReg"
+  ],
+  "classes": [
+    "siren",
+    "car_horn",
+    "engine",
+    "train",
+    "aircraft",
+    "glass_break",
+    "alarm_bell",
+    "cabin_human",
+    "ambient"
+  ]
+}

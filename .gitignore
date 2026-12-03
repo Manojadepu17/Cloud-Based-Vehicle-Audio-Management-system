@@ -1,0 +1,35 @@
+# Python environments
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Runtime data
+instance/
+uploads/
+server_log.txt
+*.log
+
+# Test and development caches
+.pytest_cache/
+.mypy_cache/
+
+# Large training datasets
+dataset/
+ml/data/
+
+# Generated ML cache
+ml/artifacts/feature_cache.npz
+
+# OS files
+.DS_Store
+
+ml/train_log.txt

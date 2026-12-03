@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Cloud audio for connected fleets{% endblock %}
+{% block body_class %}landing{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/landing.css') }}">{% endblock %}
+{% block page %}
+<header class="l-nav" id="lnav">
+    <a class="brand" href="#top">
+        <div class="brand-mark"><i class="ri-sound-module-fill"></i></div>
+        <div class="brand-name">{{ APP_NAME }}</div>
+    </a>
+    <nav class="l-links">
+        <a href="#features">Platform</a>
+        <a href="#ai">AI engine</a>
+        <a href="#how">How it works</a>
+        <a href="#stack">Tech</a>
+    </nav>
+    <div class="l-cta">
+        {% if current_user.is_authenticated %}
+        <a class="btn btn-primary" href="{{ url_for('fleet.dashboard') }}">Open console <i class="ri-arrow-right-line"></i></a>
+        {% else %}
+        <a class="btn btn-ghost" href="{{ url_for('auth.login') }}">Sign in</a>
+        <a class="btn btn-primary" href="{{ url_for('auth.register') }}">Get started</a>
+        {% endif %}
+    </div>
+</header>
+
+<section class="hero" id="top">
+    <canvas id="heroWave"></canvas>
+    <div class="hero-glow"></div>
+    <div class="hero-inner">
+        <div class="eyebrow reveal"><span class="dot"></span> Real-time · AI-powered · Cloud-native</div>
+        <h1 class="reveal">The audio command center<br>for <span class="grad-text" id="rotator">connected fleets</span></h1>
+        <p class="lead reveal">Stream music and announcements to every bus, cab and truck, broadcast emergencies in under a second,
+            and let on-board AI listen for sirens, horns and break-ins, then react automatically.</p>
+        <div class="hero-actions reveal">
+            <a class="btn btn-primary btn-lg" href="{{ url_for('fleet.dashboard') if current_user.is_authenticated else url_for('auth.login') }}"><i class="ri-rocket-2-line"></i> Launch live demo</a>
+            <a class="btn btn-ghost btn-lg" href="#ai"><i class="ri-brain-line"></i> See the AI</a>
+        </div>
+        <div class="hero-stats reveal">
+            <div><b data-count="{{ stats.vehicles }}">0</b><span>vehicles connected</span></div>
+            <div><b>&lt;<span data-count="1">0</span>s</b><span>command latency</span></div>
+            <div><b><span data-count="{{ ((best.accuracy * 100)|round(1)) if best else 0 }}" data-dec="1">0</span>%</b><span>AI test accuracy</span></div>
+            <div><b data-count="521">0</b><span>sound classes understood</span></div>
+        </div>
+    </div>
+
+    <!-- floating console preview -->
+    <div class="hero-console reveal">
+        <div class="hc-top"><span></span><span></span><span></span><em>live · fleet console</em></div>
+        <div class="hc-body">
+            <div class="hc-map">
+                <svg viewBox="0 0 400 220" preserveAspectRatio="none">
+                    <defs><linearGradient id="rg" x1="0" x2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs>
+                    <path id="r1" d="M20,170 C90,60 160,200 230,110 S350,40 385,90" fill="none" stroke="url(#rg)" stroke-width="2.5" stroke-dasharray="5 7" opacity=".6"/>
+                    <path id="r2" d="M30,60 C120,90 150,20 250,70 S330,190 390,170" fill="none" stroke="#6366f1" stroke-width="2" stroke-dasharray="4 8" opacity=".45"/>
+                    <circle r="7" fill="#22d3ee"><animateMotion dur="9s" repeatCount="indefinite"><mpath href="#r1"/></animateMotion></circle>
+                    <circle r="7" fill="#a855f7"><animateMotion dur="12s" repeatCount="indefinite"><mpath href="#r2"/></animateMotion></circle>
+                    <circle r="16" fill="none" stroke="#f43f5e" stroke-width="2"><animateMotion dur="12s" repeatCount="indefinite" begin="-4s"><mpath href="#r2"/></animateMotion><animate attributeName="r" values="8;22;8" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0;1" dur="1.6s" repeatCount="indefinite"/></circle>
+                    <circle r="7" fill="#f43f5e"><animateMotion dur="12s" repeatCount="indefinite" begin="-4s"><mpath href="#r2"/></animateMotion></circle>
+                </svg>
+            </div>
+            <div class="hc-side">
+                <div class="hc-event crit"><i class="ri-alarm-warning-fill"></i><div><b>Siren detected · 97%</b><small>Metro Shuttle 07 · audio ducked</small></div></div>
+                <div class="hc-event"><i class="ri-play-circle-fill"></i><div><b>Morning playlist started</b><small>Scheduled · 6 vehicles</small></div></div>
+                <div class="hc-event ai"><i class="ri-brain-fill"></i><div><b>Upload auto-tagged</b><small>"station_notice.mp3" → announcement</small></div></div>
+                <div class="hc-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="marquee">
+    <div class="marquee-track">
+        {% for w in ['Live GPS telemetry','WebSocket push','Emergency broadcast','Siren detection','Auto audio ducking','Break-in alerts','Smart scheduling','YAMNet transfer learning','Role-based access','Audit trail','Fleet analytics','Voice announcements'] * 2 %}
+        <span><i class="ri-sparkling-2-fill"></i>{{ w }}</span>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="l-section" id="features">
+    <div class="l-head reveal">
+        <span class="kicker">Platform</span>
+        <h2>Everything a fleet audio team needs, live</h2>
+        <p>One console to program, monitor and protect every vehicle, from a single cab to a city-wide bus network.</p>
+    </div>
+    <div class="f-grid">
+        {% for icon, title, text, color in [
+            ('ri-map-pin-2-line', 'Live fleet map', 'GPS, speed, cabin noise and LTE signal stream in every 2 seconds over WebSockets.', 'cyan'),
+            ('ri-broadcast-line', 'Instant remote playback', 'Push a track, change volume or broadcast to the whole fleet. Head units react in milliseconds.', 'violet'),
+            ('ri-alarm-warning-line', 'Emergency broadcast', 'Spoken alerts with severity levels, delivery counts and driver acknowledgements.', 'red'),
+            ('ri-radar-line', 'AI road-sound safety', 'Detects sirens, horns, trains and glass breaking, then ducks audio or raises a security alert.', 'pink'),
+            ('ri-calendar-schedule-line', 'Autonomous scheduler', 'Daily, weekday, weekend or one-off windows fire and stop on time, across many vehicles.', 'amber'),
+            ('ri-price-tag-3-line', 'Smart library', 'Every upload is analysed by a neural network and auto-tagged as music, speech or alert.', 'green'),
+            ('ri-bar-chart-box-line', 'Fleet analytics', 'Plays per day, peak hours, top tracks, detection trends and alert acknowledgement rate.', 'blue'),
+            ('ri-shield-user-line', 'Secure by design', 'Per-vehicle device keys, role-based access (admin / operator / viewer) and a full audit trail.', 'cyan'),
+        ] %}
+        <div class="f-card reveal" style="--c: var(--{{ color }})">
+            <div class="f-icon"><i class="{{ icon }}"></i></div>
+            <h3>{{ title }}</h3>
+            <p>{{ text }}</p>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="l-section ai-section" id="ai">
+    <div class="ai-grid">
+        <div class="reveal">
+            <span class="kicker">AI engine</span>
+            <h2>It doesn't just play audio.<br><span class="grad-text">It listens.</span></h2>
+            <p class="muted-lg">Cabin microphones stream short clips to the cloud. A deep audio model trained on real recordings classifies
+                them in milliseconds and triggers safety policies automatically.</p>
+            <ul class="ai-list">
+                <li><i class="ri-alarm-warning-fill"></i><div><b>Siren or train</b> → audio ducked to 15% so the driver can hear</div></li>
+                <li><i class="ri-shield-flash-fill"></i><div><b>Glass breaking</b> → security alert to the operations team</div></li>
+                <li><i class="ri-car-fill"></i><div><b>Horn or alarm</b> → operator notified, event mapped by GPS</div></li>
+            </ul>
+            {% if metrics %}
+            <p class="fine">Benchmarked {{ metrics.leaderboard|length }} models on {{ metrics.dataset.clips_used }} clips from the {{ metrics.dataset.name }} dataset.
+                Deployed: <b>{{ metrics.best_model }}</b>.</p>
+            {% endif %}
+        </div>
+        <div class="ai-card reveal">
+            <div class="ai-card-top"><i class="ri-mic-line"></i> Live inference <span class="badge badge-ai">{{ metrics.best_model if metrics else 'Deep model' }}</span></div>
+            <div class="ai-spec"><canvas id="specCanvas" width="520" height="120"></canvas></div>
+            <div id="aiBars">
+                {% set demo = [('Emergency siren', 94), ('Car horn', 3), ('Train / rail', 1.5), ('Engine / traffic', 1)] %}
+                {% for name, p in demo %}
+                <div class="prob-row {{ 'top' if loop.first }}"><span>{{ name }}</span><div class="prob-bar"><i style="width: {{ p }}%"></i></div><span class="num">{{ p }}%</span></div>
+                {% endfor %}
+            </div>
+            {% if metrics %}
+            <div class="lb">
+                {% for r in metrics.leaderboard[:5] %}
+                <div class="lb-row {{ 'best' if loop.first }}"><span>{{ r.name }}</span><div class="lb-bar"><i style="width: {{ (r.accuracy * 100)|round(1) }}%"></i></div><b>{{ (r.accuracy * 100)|round(1) }}%</b></div>
+                {% endfor %}
+                <small>Held-out test accuracy · {{ metrics.dataset.test_clips }} unseen clips</small>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</section>
+
+<section class="l-section" id="how">
+    <div class="l-head reveal">
+        <span class="kicker">How it works</span>
+        <h2>From the cloud to the cabin in under a second</h2>
+    </div>
+    <div class="steps">
+        {% for n, icon, title, text in [
+            ('01', 'ri-upload-cloud-2-line', 'Upload & auto-tag', 'Drop tracks into the library; the AI tags them and measures their length.'),
+            ('02', 'ri-calendar-schedule-line', 'Program the fleet', 'Play now, broadcast, or schedule playback windows per vehicle.'),
+            ('03', 'ri-radio-2-line', 'Head units obey', 'Each vehicle holds a live WebSocket, so commands land instantly and state reports back.'),
+            ('04', 'ri-radar-line', 'AI keeps watch', 'Road sounds are classified live; safety policies run with no human in the loop.'),
+        ] %}
+        <div class="step reveal">
+            <div class="step-n">{{ n }}</div>
+            <div class="f-icon"><i class="{{ icon }}"></i></div>
+            <h3>{{ title }}</h3>
+            <p>{{ text }}</p>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="l-section" id="stack">
+    <div class="stack-card reveal">
+        <div>
+            <span class="kicker">Under the hood</span>
+            <h2>Built on a production-grade stack</h2>
+        </div>
+        <div class="chips">
+            {% for t in ['Flask 3', 'Flask-SocketIO', 'SQLAlchemy', 'TensorFlow 2', 'YAMNet (AudioSet)', 'Keras CNN', 'XGBoost', 'LightGBM', 'scikit-learn', 'librosa DSP', 'Leaflet GIS', 'Chart.js', 'Web Audio API', 'Speech Synthesis'] %}
+            <span>{{ t }}</span>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<section class="l-final reveal">
+    <h2>Take your fleet's audio <span class="grad-text">live</span>.</h2>
+    <p>Sign in with the demo admin account and a simulated fleet starts driving through Hyderabad right away.</p>
+    <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" href="{{ url_for('fleet.dashboard') if current_user.is_authenticated else url_for('auth.login') }}"><i class="ri-rocket-2-line"></i> Open the console</a>
+        {% if not current_user.is_authenticated %}<a class="btn btn-ghost btn-lg" href="{{ url_for('auth.register') }}">Create an account</a>{% endif %}
+    </div>
+</section>
+
+<footer class="l-foot">
+    <div class="brand"><div class="brand-mark"><i class="ri-sound-module-fill"></i></div><div class="brand-name">{{ APP_NAME }}</div></div>
+    <span>Cloud-based vehicle audio management · AI road-sound safety</span>
+</footer>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/landing.js') }}"></script>{% endblock %}

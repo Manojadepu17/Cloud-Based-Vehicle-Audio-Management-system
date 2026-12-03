@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Users & audit{% endblock %}
+{% block heading %}Users &amp; audit{% endblock %}
+{% block subheading %}Role-based access control and a system-wide audit trail{% endblock %}
+{% block content %}
+<div class="card">
+    <div class="card-header"><h3><i class="ri-team-line"></i> Accounts</h3><span class="sub">admin: full control · operator: control own fleet · viewer: read-only</span></div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>User</th><th>Role</th><th>Vehicles</th><th>Tracks</th><th>Last login</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+            {% for r in rows %}{% set u = r.user %}
+            <tr>
+                <td><div class="track"><div class="avatar">{{ u.username[:1] }}</div><div><div class="cell-title">{{ u.username }}</div><div class="cell-sub">{{ u.email }}</div></div></div></td>
+                <td><span class="badge badge-{{ u.role }}">{{ u.role }}</span></td>
+                <td class="num">{{ r.vehicles }}</td>
+                <td class="num">{{ r.files }}</td>
+                <td class="num">{{ u.last_login|localtime if u.last_login else 'never' }}</td>
+                <td>{% if u.is_active_user is not false %}<span class="badge badge-online">active</span>{% else %}<span class="badge badge-offline">disabled</span>{% endif %}</td>
+                <td>
+                    <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="row">
+                        <select name="role" style="width:auto;padding:6px 8px;font-size:12.5px">
+                            {% for role in roles %}<option value="{{ role }}" {{ 'selected' if role == u.role }}>{{ role }}</option>{% endfor %}
+                        </select>
+                        <select name="active" style="width:auto;padding:6px 8px;font-size:12.5px">
+                            <option value="1" {{ 'selected' if u.is_active_user is not false }}>active</option>
+                            <option value="0" {{ 'selected' if u.is_active_user is false }}>disabled</option>
+                        </select>
+                        <button class="btn btn-ghost btn-sm" type="submit">Save</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+<div class="card mt">
+    <div class="card-header"><h3><i class="ri-file-list-3-line"></i> Audit trail</h3><span class="sub">latest 40 events, all users</span></div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead><tr><th>Time</th><th>User</th><th>Type</th><th>Event</th></tr></thead>
+            <tbody>
+            {% for a in audit %}
+            <tr><td class="num">{{ a.timestamp|localtime('%d %b %H:%M:%S') }}</td><td>{{ names.get(a.user_id, 'system') }}</td>
+                <td><span class="badge badge-{{ {'alert':'critical','ai':'ai','playback':'music','system':'warning'}.get(a.kind, 'info') }}">{{ a.kind or 'info' }}</span></td>
+                <td>{{ a.action }}{% if a.details %} <span class="muted">· {{ a.details[:80] }}</span>{% endif %}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

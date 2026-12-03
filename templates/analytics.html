@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block heading %}Analytics{% endblock %}
+{% block subheading %}Last 14 days · playback, AI detections and emergency response{% endblock %}
+{% block actions %}<button class="btn btn-ghost btn-sm" onclick="load()"><i class="ri-refresh-line"></i> Refresh</button>{% endblock %}
+{% block content %}
+<div class="kpis">
+    <div class="kpi" style="--accent: var(--cyan)"><div class="kpi-top">Plays <i class="ri-play-circle-line"></i></div><div class="kpi-val" id="aPlays">-</div><div class="kpi-foot">manual + scheduled</div></div>
+    <div class="kpi" style="--accent: var(--violet)"><div class="kpi-top">AI detections <i class="ri-radar-line"></i></div><div class="kpi-val" id="aDet">-</div><div class="kpi-foot"><span id="aCrit">-</span> critical</div></div>
+    <div class="kpi" style="--accent: var(--red)"><div class="kpi-top">Audio auto-ducked <i class="ri-volume-down-line"></i></div><div class="kpi-val" id="aDuck">-</div><div class="kpi-foot">siren / train safety events</div></div>
+    <div class="kpi" style="--accent: var(--amber)"><div class="kpi-top">Emergency alerts <i class="ri-alarm-warning-line"></i></div><div class="kpi-val" id="aAlerts">-</div><div class="kpi-foot">ack rate <span id="aAck">-</span></div></div>
+    <div class="kpi" style="--accent: var(--green)"><div class="kpi-top">Avg AI latency <i class="ri-timer-flash-line"></i></div><div class="kpi-val"><span id="aLat">-</span><small> ms</small></div><div class="kpi-foot">end-to-end per clip</div></div>
+</div>
+<div class="card">
+    <div class="card-header"><h3><i class="ri-line-chart-line"></i> Daily activity</h3></div>
+    <div class="card-body"><div class="chart-box lg"><canvas id="cDaily"></canvas></div></div>
+</div>
+<div class="grid grid-3 mt">
+    <div class="card"><div class="card-header"><h3><i class="ri-pie-chart-line"></i> Plays by category</h3></div><div class="card-body"><div class="chart-box sm"><canvas id="cCat"></canvas></div></div></div>
+    <div class="card"><div class="card-header"><h3><i class="ri-radar-line"></i> Detections by sound</h3></div><div class="card-body"><div class="chart-box sm"><canvas id="cDet"></canvas></div></div></div>
+    <div class="card"><div class="card-header"><h3><i class="ri-music-2-line"></i> Library mix</h3></div><div class="card-body"><div class="chart-box sm"><canvas id="cLib"></canvas></div></div></div>
+</div>
+<div class="grid grid-2 mt">
+    <div class="card"><div class="card-header"><h3><i class="ri-time-line"></i> Peak playback hours</h3></div><div class="card-body"><div class="chart-box"><canvas id="cHours"></canvas></div></div></div>
+    <div class="card"><div class="card-header"><h3><i class="ri-bus-2-line"></i> Per-vehicle activity</h3></div><div class="card-body"><div class="chart-box"><canvas id="cVeh"></canvas></div></div></div>
+</div>
+<div class="card mt">
+    <div class="card-header"><h3><i class="ri-trophy-line"></i> Top tracks</h3></div>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Track</th><th>Category</th><th>Plays</th></tr></thead><tbody id="topTracks"></tbody></table></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
+<script>
+Chart.defaults.color = "#8a97b1"; Chart.defaults.borderColor = "rgba(148,163,184,.1)"; Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+const COLORS = { music: "#22d3ee", announcement: "#fbbf24", emergency: "#f43f5e", general: "#94a3b8" };
+const PAL = ["#22d3ee", "#a855f7", "#34d399", "#fbbf24", "#f43f5e", "#60a5fa", "#ec4899", "#f97316", "#94a3b8"];
+const charts = {};
+function upsert(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new Chart(document.getElementById(id), cfg); }
+const legendB = { legend: { position: "bottom", labels: { boxWidth: 10, usePointStyle: true } } };
+function donut(id, obj, colorFn) {
+    const keys = Object.keys(obj);
+    upsert(id, { type: "doughnut", data: { labels: keys.length ? keys.map((k) => LABELS[k] || k) : ["No data yet"],
+        datasets: [{ data: keys.length ? Object.values(obj) : [1], backgroundColor: keys.length ? keys.map(colorFn) : ["#1e293b"], borderWidth: 0 }] },
+        options: { responsive: true, maintainAspectRatio: false, cutout: "64%", plugins: { legend: { position: "right", labels: { boxWidth: 10, font: { size: 11 } } } } } });
+}
+function load() {
+    api("/api/analytics").then((d) => {
+        const k = d.kpi;
+        $("#aPlays").textContent = k.plays; $("#aDet").textContent = k.detections; $("#aCrit").textContent = k.critical;
+        $("#aDuck").textContent = k.ducked; $("#aAlerts").textContent = k.alerts;
+        $("#aAck").textContent = k.ack_rate == null ? "-" : k.ack_rate + "%"; $("#aLat").textContent = k.avg_latency == null ? "-" : k.avg_latency;
+        upsert("cDaily", { type: "bar", data: { labels: d.days, datasets: [
+            { type: "line", label: "Plays", data: d.plays_by_day, borderColor: "#22d3ee", backgroundColor: "rgba(34,211,238,.15)", fill: true, tension: .35, pointRadius: 3, yAxisID: "y" },
+            { label: "AI detections", data: d.detections_by_day, backgroundColor: "rgba(168,85,247,.7)", borderRadius: 5, yAxisID: "y" },
+            { label: "Emergency alerts", data: d.alerts_by_day, backgroundColor: "rgba(244,63,94,.8)", borderRadius: 5, yAxisID: "y" }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: legendB } });
+        donut("cCat", d.category_plays, (k) => COLORS[k] || "#94a3b8");
+        donut("cDet", d.detections_by_label, (k, i) => PAL[Object.keys(d.detections_by_label).indexOf(k) % PAL.length]);
+        donut("cLib", d.library, (k) => COLORS[k] || "#94a3b8");
+        upsert("cHours", { type: "bar", data: { labels: [...Array(24).keys()].map((h) => h + ":00"), datasets: [{ label: "Plays", data: d.hours, backgroundColor: "rgba(34,211,238,.7)", borderRadius: 4 }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { ticks: { maxTicksLimit: 12 } } }, plugins: { legend: { display: false } } } });
+        const vn = Object.keys(d.per_vehicle);
+        upsert("cVeh", { type: "bar", data: { labels: vn, datasets: [
+            { label: "Plays", data: vn.map((n) => d.per_vehicle[n].plays), backgroundColor: "rgba(34,211,238,.75)", borderRadius: 4 },
+            { label: "Detections", data: vn.map((n) => d.per_vehicle[n].detections), backgroundColor: "rgba(168,85,247,.75)", borderRadius: 4 }] },
+            options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }, plugins: legendB } });
+        $("#topTracks").innerHTML = d.top_tracks.length ? d.top_tracks.map((t, i) => '<tr><td class="num">' + (i + 1) + '</td><td class="cell-title">' + esc(t.name) +
+            '</td><td><span class="badge badge-' + esc(t.category) + '">' + esc(t.category) + '</span></td><td class="num">' + t.plays + "</td></tr>").join("")
+            : '<tr><td colspan="4" class="empty-msg">Play some tracks to see rankings.</td></tr>';
+    }).catch((e) => toast("Analytics", e.message, "danger"));
+}
+load();
+if (window.socket) { let t; const soon = () => { clearTimeout(t); t = setTimeout(load, 1500); }; socket.on("detection", soon); socket.on("alert", soon); socket.on("activity", (d) => { if (d.kind === "playback") soon(); }); }
+</script>
+{% endblock %}

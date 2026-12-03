@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Scheduler{% endblock %}
+{% block heading %}Scheduler{% endblock %}
+{% block subheading %}The scheduler engine checks every 10 s and starts / stops playback automatically{% endblock %}
+{% block content %}
+<div class="grid grid-main-r">
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-add-circle-line"></i> New schedule</h3></div>
+        <div class="card-body">
+            {% if current_user.can_control %}
+            <form method="POST" class="form-vertical">
+                <div class="form-group">
+                    <label for="title">Title</label>
+                    <input type="text" id="title" name="title" required placeholder="e.g. Morning commute playlist">
+                </div>
+                <div class="form-group">
+                    <label for="audio_file_id">Audio file</label>
+                    <select id="audio_file_id" name="audio_file_id" required>
+                        <option value="">Select a track</option>
+                        {% for f in files %}<option value="{{ f.id }}">{{ f.original_name }} ({{ f.category }})</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <div class="row-between"><label>Target vehicles</label><a href="#" id="selAll" style="font-size:12px">select all</a></div>
+                    <div class="check-grid">
+                        {% for v in vehicles %}
+                        <label class="check-card"><input type="checkbox" name="vehicle_id" value="{{ v.id }}"><span class="status-dot {{ v.status }}"></span> {{ v.name }}</label>
+                        {% else %}<p class="muted">Add vehicles first.</p>{% endfor %}
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="start_time">Start</label>
+                        <input type="datetime-local" id="start_time" name="start_time" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="end_time">End</label>
+                        <input type="datetime-local" id="end_time" name="end_time" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="repeat_days">Repeat</label>
+                    <select id="repeat_days" name="repeat_days">
+                        <option value="daily">Daily (same time window every day)</option>
+                        <option value="weekdays">Weekdays (Mon–Fri)</option>
+                        <option value="weekends">Weekends (Sat–Sun)</option>
+                        <option value="once">Once</option>
+                    </select>
+                </div>
+                <div class="row wrap">
+                    <button type="submit" class="btn btn-primary"><i class="ri-calendar-check-line"></i> Create schedule</button>
+                    <button type="button" class="btn btn-ghost" id="quickNow" title="Fill in a window starting in 1 minute"><i class="ri-flashlight-line"></i> Start in 1 min</button>
+                </div>
+            </form>
+            {% else %}
+            <p class="muted">Your account is read-only.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h3><i class="ri-timer-line"></i> Schedules</h3><span class="sub">server time {{ now.strftime('%H:%M') }}</span></div>
+        <div class="card-body flush">
+            {% for s in schedules %}
+            {% set running = is_running(s.id) %}
+            <div class="schedule-item {{ 'running' if running }}">
+                <div class="sched-time"><b>{{ s.start_time.strftime('%H:%M') }}</b><span>{{ s.repeat_days }}</span></div>
+                <div class="sched-info">
+                    <strong>{{ s.title }}</strong>
+                    <small><i class="ri-music-2-line"></i> {{ s.audio_file.original_name }} → <i class="ri-bus-2-line"></i> {{ s.vehicle.name }}</small><br>
+                    <small>{{ s.start_time.strftime('%d %b %H:%M') }} – {{ s.end_time.strftime('%d %b %H:%M' if s.repeat_days == 'once' else '%H:%M') }}
+                        · ran {{ s.run_count or 0 }}× {% if s.last_run %}· last {{ s.last_run|localtime }}{% endif %}</small>
+                </div>
+                <div class="sched-actions">
+                    {% if running %}<span class="badge badge-online"><span class="eq"><i></i><i></i><i></i></span> On air</span>
+                    {% elif s.is_active %}<span class="badge badge-medium">Armed</span>
+                    {% else %}<span class="badge">Paused</span>{% endif %}
+                    {% if current_user.can_control %}
+                    <form method="POST" action="{{ url_for('audio.toggle_schedule', sched_id=s.id) }}" class="inline-form">
+                        <button type="submit" class="btn btn-ghost btn-icon" title="{{ 'Pause' if s.is_active else 'Resume' }}"><i class="{{ 'ri-pause-line' if s.is_active else 'ri-play-line' }}"></i></button>
+                    </form>
+                    <form method="POST" action="{{ url_for('audio.delete_schedule', sched_id=s.id) }}" class="inline-form" onsubmit="return confirm('Remove schedule?')">
+                        <button type="submit" class="btn btn-red btn-icon" title="Remove"><i class="ri-delete-bin-line"></i></button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <p class="empty-msg">No schedules yet. Create one and watch it fire live on the dashboard.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+    const pad = (n) => String(n).padStart(2, "0");
+    const local = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    const qn = $("#quickNow");
+    if (qn) qn.addEventListener("click", () => {
+        const s = new Date(Date.now() + 60000), e = new Date(Date.now() + 6 * 60000);
+        $("#start_time").value = local(s); $("#end_time").value = local(e); $("#repeat_days").value = "once";
+        if (!$("#title").value) $("#title").value = "Quick test broadcast";
+    });
+    const sa = $("#selAll");
+    if (sa) sa.addEventListener("click", (e) => { e.preventDefault(); $$('input[name="vehicle_id"]').forEach((c) => { c.checked = true; }); });
+    if (window.socket) socket.on("activity", (d) => { if (/^Scheduled playback|^Stopped/.test(d.action)) setTimeout(() => location.reload(), 800); });
+})();
+</script>
+{% endblock %}
